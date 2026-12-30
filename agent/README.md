@@ -87,3 +87,19 @@ uv run --with 'mcp==1.30.0' agent/benchmark.py
 ```
 
 The first command requires Python 3 and uses the standard library. The second is optional: it uses the official Python MCP SDK to check initialization, discovery, all six tools and shared history, and reports median local latency and result bytes. It uses a separate socket directory. The warm MCP measurement excludes setup and counts the JSON text payload, excluding transport framing. Native commands use different sampling windows, units and scopes. These measurements do not measure model latency or token costs.
+
+### Compare native tools, CLI and MCP
+
+After building the agent, run:
+
+```sh
+uv run --with mcp==1.30.0 --with psutil==7.1.3 --with tiktoken==0.12.0 python agent/compare.py
+```
+
+The optional benchmark downloads the `o200k_base` vocabulary on first use. Tokenization runs locally. Only aggregate metrics are printed and saved in `out/agent/compare.json`. The workflow runs this comparison on manual dispatch or pushes marked `[benchmark]`. The Windows comparison uses an English PowerShell environment with permission to run `Get-Process -IncludeUserName`.
+
+- **Status:** CPU busy percentage, RAM used/total and root disk free/total. macOS uses the second `top -l 2 -s 1 -n 0` sample plus `vm_stat`, `sysctl` and `df`. Linux uses `head` on `/proc/stat` twice, 250 ms apart, `awk` on `/proc/meminfo` and `df`. Windows launches inbox PowerShell once, using a 250 ms performance counter interval, CIM and `DriveInfo`. A separate in-process `psutil` baseline uses 250 ms on every platform. Compare within each host: intervals, memory accounting and launch costs vary.
+- **Disk:** `df -Pk /` or PowerShell `DriveInfo`. **Top five:** Unix `ps` for the current user, sorted and trimmed by the harness, or PowerShell with a user filter and CIM private working set. macOS `ps` uses RSS while Blood Trail uses physical footprint, so rankings may differ.
+- **Timing:** median of `n` calls following one discarded warm-up. Includes process startup for each command, parsing and selecting fields. Warm MCP uses an initialized SDK session; cached CLI uses an isolated foreground collector. Direct status measures a new CPU interval. Cached status reuses readings; a top-five MCP call still reads processes on demand.
+- **Output:** raw bytes and `o200k_base` tokens count stdout or MCP text, excluding transport framing. Projected sizes use compact JSON with the same fields for each task. The harness excludes tokenization and final re-encoding from timing. Model inference, prompt wrappers and billing are outside the measurement.
+- **Idle cost:** after `serve` signals readiness, observe its user + system CPU time and sample resident memory once per second for 60 seconds without sending queries. Percentages use one logical CPU. Very small CPU deltas can round to zero at the OS timer resolution. The interval measures early collector operation, not a full hour of retention.
