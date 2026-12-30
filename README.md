@@ -43,6 +43,10 @@ Download the file for your system from [Releases](../../releases).
 
 **Mac** (macOS 15 or newer, Apple silicon and Intel): unzip and open `BloodTrail.app`. It is not notarized, so macOS blocks it the first time: go to *System Settings > Privacy & Security* and choose *Open Anyway*. It was tried by hand on an Intel MacBook Pro. On Apple silicon it has only run on GitHub's test machines, so treat that one as a beta.
 
+### Optional Mac desktop widgets
+
+The [desktop companion](macos/widgets/README.md) adds six draggable live monitors and four WidgetKit snapshots. Build it separately on macOS 15 or later with `bash macos/widgets/build.sh install`.
+
 ## How light it is
 
 | | Windows 11 | Mac, Apple silicon | Mac, Intel |
