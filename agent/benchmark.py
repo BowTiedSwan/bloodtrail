@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -31,7 +32,7 @@ async def run(directory):
     async def command(*args):
         return await asyncio.to_thread(subprocess.check_output, args, env=env, timeout=15)
 
-    if os.name != "nt":
+    if sys.platform == "darwin":
         await measure("vm_stat", 10, lambda: command("vm_stat"))
         await measure("df -k /", 10, lambda: command("df", "-k", "/"))
         await measure("ps (all processes)", 10, lambda: command("ps", "-axo", "pid,pcpu,rss,comm"))

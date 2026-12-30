@@ -1,10 +1,10 @@
-# Blood Trail agent tools for Windows and macOS
+# Blood Trail agent tools for Linux, Windows and macOS
 
-Ask for a small JSON result without collecting a full report. The optional `bt-agent` executable uses the app's native memory, disk, process and TCP readers. Both platforms share the CLI, MCP, history and diagnostics in Blood. The existing `bt` report, release packaging and desktop app are unchanged.
+Ask for a small JSON result without collecting a full report. The optional `bt-agent` executable uses the app's native readers on Windows and macOS and reads procfs on Linux. All platforms share the CLI, MCP, history and diagnostics in Blood. The existing `bt` report, release packaging and desktop app are unchanged.
 
 ## Build and run
 
-Use Blood 0.0.25 on Windows x64 (Git Bash) or macOS 15+ (Apple silicon with Xcode Command Line Tools). Run from the repository root:
+Use Blood 0.0.25 on Linux (x86-64 or ARM64, glibc and C build tools), Windows x64 (Git Bash) or macOS 15+ (Apple silicon with Xcode Command Line Tools). Run from the repository root:
 
 ```sh
 bash agent/build.sh
@@ -12,7 +12,7 @@ out/agent/bt-agent status --json
 out/agent/bt-agent serve
 ```
 
-The output is `out/agent/bt-agent.exe` on Windows and `out/agent/bt-agent` on macOS. Git Bash accepts the commands above without `.exe`. `serve` runs in the foreground. Leave it running to share measurements across CLI and MCP clients. Stop it with Ctrl-C. No login item is installed. There is no runtime dependency on Python, the Blood compiler, a model provider or the desktop app.
+The output is `out/agent/bt-agent.exe` on Windows and `out/agent/bt-agent` on Linux and macOS. Git Bash accepts the commands above without `.exe`. `serve` runs in the foreground. Leave it running to share measurements across CLI and MCP clients. Stop it with Ctrl-C. No login item is installed. There is no runtime dependency on Python, the Blood compiler, a model provider or the desktop app.
 
 Try these in another terminal. All queries print JSON, including without `--json`.
 
@@ -53,19 +53,27 @@ Point an MCP client at the absolute executable path, passing `mcp` as its only a
 
 For Windows, use an absolute path such as `"C:/tools/bt-agent.exe"` in the `command` field. `limit` (`--top`) defaults to 5 and accepts 1–50. `app` matches a case-insensitive substring of the process or app name. Results can span several apps. CPU percentages use total machine capacity. Timestamps are Unix milliseconds, ages and intervals are milliseconds, sizes are bytes. Unavailable system counters are `null`. A single reading cannot establish the cause of a slowdown.
 
-| Field | macOS | Windows |
-|---|---|---|
-| `platform` in status | `macos` | `windows` |
-| `app` | Outermost `.app` name or executable | Executable name without `.exe` |
-| `footprint_bytes` | Physical footprint | Private working set |
-| `memory_used_bytes` | App, wired and compressed memory | Physical total minus available |
-| `memory_pressure`, `swap_used_bytes` | Kernel pressure level and swap in use | `null`; Windows commit charge has different semantics |
+| Field | Linux | macOS | Windows |
+|---|---|---|---|
+| `platform` in status | `linux` | `macos` | `windows` |
+| `app` | Kernel `comm` (up to 15 bytes) | Outermost `.app` name or executable | Executable name without `.exe` |
+| `footprint_bytes` | Resident set size, including shared pages | Physical footprint | Private working set |
+| `memory_used_bytes` | `MemTotal` minus `MemAvailable` | App, wired and compressed memory | Physical total minus available |
+| `memory_pressure` | `null` | Kernel pressure level | `null` |
+| `memory_psi_some_avg10_percent` | Linux PSI `some avg10` when available | `null` | `null` |
+| `swap_used_bytes` | `SwapTotal` minus `SwapFree` | Swap in use | `null` |
 
-Process memory is useful for ranking within a machine. Summing it does not yield system memory use. Pressure-based diagnostics run only when pressure is available.
+Process memory is useful for ranking within a machine. Summing it does not yield system memory use. The pressure warning in `diagnose` uses macOS pressure categories. Linux PSI is a separate measurement: the 10-second average percentage of time at least one task was stalled on memory.
+
+### Linux scope
+
+The Linux agent runs headlessly as a normal user. CPU comes from `/proc/stat` (idle includes I/O wait), process CPU and RSS from `/proc/PID/stat`, memory from `/proc/meminfo`, PSI from `/proc/pressure/memory`, and disk space from `statvfs("/")`. The TCP reader matches established entries in `/proc/net/tcp` and `tcp6` to socket inodes in the selected processes' `fd` directories. Namespace boundaries and access restrictions can hide entries. The reader caps the table and output at 16,384 entries each and flags truncation.
+
+Inside a container, system readings reflect the visible procfs and root filesystem. CPU and memory totals may describe the host. This version does not read cgroup quotas or provide a Linux desktop app.
 
 ## Collection and privacy
 
-- At startup, `mcp` tries to own the collector. macOS uses a private Unix socket with same-user checks. Windows uses a local named pipe with a user SID access list and rejects remote clients. Only aggregate status and history cross this channel. No TCP listener, outbound requests, process control, shell execution or file-cleaning tools.
+- At startup, `mcp` tries to own the collector. Linux and macOS use a private Unix socket with same-user checks. Linux prefers `$XDG_RUNTIME_DIR` and falls back to a user-owned, mode-0700 directory under `/tmp`. Windows uses a local named pipe with a user SID access list and rejects remote clients. Only aggregate status and history cross this channel. No TCP listener, outbound requests, process control, shell execution or file-cleaning tools.
 - The collector samples every two seconds and keeps up to 1,800 system snapshots in RAM for at most an hour. History starts when the owner starts. Sleep and missing intervals are not backfilled. History ends when that owner exits, including when its MCP input closes. Start `serve` first for history independent of individual MCP clients. A stale socket is replaced on next startup.
 - Without a collector, or when the latest reading is over six seconds old, `status` and `diagnose` sample directly over about 250 ms. `history` reports `available: false` if there is no collector. `memory` and `disk` read directly. CPU uses per-core Mach counters on macOS and `GetSystemTimes` on Windows.
 - Process queries are on demand. CPU rankings and app details take two process samples about 250 ms apart and match PID **and** start time. A new process can have an unknown CPU share. Memory rankings use one sample. The network tool reads sockets only on request, and cannot see UDP/QUIC or every protected process. Counts may be incomplete.

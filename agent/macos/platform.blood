@@ -3,6 +3,8 @@ namespace bloodtrail.agent
 const PLATFORM: str = "macos"
 const EPOCH: u64 = 0
 
+fn psi() -> Option<f64> { .None }
+
 fn counters() -> Counts needs { Local, bloodtrail.sys.Sys } {
     let total: u64 = 0
     let idle: u64 = 0

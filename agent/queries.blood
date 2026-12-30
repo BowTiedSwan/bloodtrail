@@ -132,7 +132,7 @@ fn query(q: Query, c: Cache) -> str needs { Local, bloodtrail.sys.Sys, std.sys.C
         "memory" => {
             let s = Sample {}
             read_memory(mut s)
-            "{\"memory_total_bytes\":${std.json.encode(s.memory_total_bytes)},\"memory_used_bytes\":${std.json.encode(s.memory_used_bytes)},\"memory_pressure\":${std.json.encode(s.memory_pressure)},\"swap_used_bytes\":${std.json.encode(s.swap_used_bytes)}}"
+            "{\"memory_total_bytes\":${std.json.encode(s.memory_total_bytes)},\"memory_used_bytes\":${std.json.encode(s.memory_used_bytes)},\"memory_pressure\":${std.json.encode(s.memory_pressure)},\"memory_psi_some_avg10_percent\":${std.json.encode(s.memory_psi_some_avg10_percent)},\"swap_used_bytes\":${std.json.encode(s.swap_used_bytes)}}"
         }
         "cpu" => {
             let s = status(c)

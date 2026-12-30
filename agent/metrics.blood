@@ -25,6 +25,7 @@ struct Sample {
     memory_total_bytes: Option<u64> = .None
     memory_used_bytes: Option<u64> = .None
     memory_pressure: Option<str> = .None
+    memory_psi_some_avg10_percent: Option<f64> = .None
     swap_used_bytes: Option<u64> = .None
     disk_total_bytes: Option<u64> = .None
     disk_free_bytes: Option<u64> = .None
@@ -59,6 +60,7 @@ fn read_disk(mut s: Sample) needs { bloodtrail.sys.Sys } {
 }
 
 fn read_memory(mut s: Sample) needs { Local, bloodtrail.sys.Sys } {
+    s.memory_psi_some_avg10_percent = psi()
     if bloodtrail.sys.memory_use() is .Some(m) {
         s.memory_total_bytes = .Some(m.0)
         s.memory_used_bytes = .Some(m.1)

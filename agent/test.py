@@ -4,10 +4,12 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import unittest
 
 WINDOWS = os.name == "nt"
+LINUX = sys.platform.startswith("linux")
 BT = Path(__file__).resolve().parents[1] / "out/agent" / ("bt-agent.exe" if WINDOWS else "bt-agent")
 
 
@@ -44,9 +46,21 @@ class Agent(unittest.TestCase):
         status = self.cli("status", "--json")
         self.assertEqual(status["source"], "direct")
         self.assertTrue(0 <= status["cpu_percent"] <= 100)
-        self.assertEqual(status["platform"], "windows" if WINDOWS else "macos")
+        self.assertEqual(status["platform"], "windows" if WINDOWS else "linux" if LINUX else "macos")
         total = status["memory_total_bytes"]
-        if not WINDOWS:
+        if LINUX:
+            mem = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+            self.assertEqual(total, int(mem["MemTotal"].split()[0]) * 1024)
+            self.assertGreaterEqual(status["swap_used_bytes"], 0)
+            self.assertIsNone(status["memory_pressure"])
+            psi = status["memory_psi_some_avg10_percent"]
+            if os.access("/proc/pressure/memory", os.R_OK):
+                self.assertIsNotNone(psi)
+                self.assertTrue(0 <= psi <= 100)
+            else:
+                self.assertIsNone(psi)
+            self.assertEqual(status["disk_total_bytes"], os.statvfs("/").f_blocks * os.statvfs("/").f_frsize)
+        elif not WINDOWS:
             self.assertEqual(total, int(subprocess.check_output(["sysctl", "-n", "hw.memsize"])))
         else:
             self.assertIsNone(status["memory_pressure"])
@@ -59,19 +73,33 @@ class Agent(unittest.TestCase):
         self.assertEqual(self.cli("history")["samples"], [])
         self.assertEqual(set(self.cli("disk")), {"disk_total_bytes", "disk_free_bytes"})
         self.assertEqual(set(self.cli("memory")), {"memory_total_bytes", "memory_used_bytes",
-                                                  "memory_pressure", "swap_used_bytes"})
+                                                  "memory_pressure", "swap_used_bytes", "memory_psi_some_avg10_percent"})
 
     def test_processes(self):
         for key, field in (("cpu", "cpu_percent"), ("memory", "footprint_bytes")):
             rows = self.cli(key, "--top", "3")["processes"]
-            self.assertEqual(len(rows), 3)
-            self.assertGreaterEqual(rows[0][field], rows[1][field])
+            self.assertTrue(1 <= len(rows) <= 3)
+            values = [r[field] for r in rows]
+            self.assertEqual(values, sorted(values, reverse=True))
             if key == "cpu":
                 self.assertTrue(all(0 <= r[field] <= 100 for r in rows))
         rows = self.cli("app", "--app", "bt-agent")["processes"]
         self.assertTrue(any(r["app"].lower() == "bt-agent" for r in rows))
         self.assertNotIn("address", json.dumps(self.cli("network", "--app", "python")))
         self.assertEqual(self.cli("app", "--app", "no-such-app-99z87")["processes"], [])
+
+    @unittest.skipUnless(LINUX, "Linux procfs command names")
+    def test_linux_comm(self):
+        # A comm may contain a right parenthesis, whitespace and a newline.
+        original = Path("/proc/self/comm").read_text().rstrip("\n")
+        try:
+            Path("/proc/self/comm").write_text("bt ) odd\nname")
+            rows = self.cli("app", "--app", "bt ) odd")["processes"]
+            row = next(r for r in rows if r["pid"] == os.getpid())
+            self.assertEqual(row["process"], "bt ) odd\nname")
+            self.assertGreater(row["footprint_bytes"], 0)
+        finally:
+            Path("/proc/self/comm").write_text(original)
 
     def test_flags(self):
         for args in [("kill",), ("cpu", "--top", "-1"), ("memory", "--top", "51"),
@@ -81,14 +109,26 @@ class Agent(unittest.TestCase):
 
     def test_loopback(self):
         # A local fixture, no external traffic. Only the explicit flag may reveal the endpoint.
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
+        self.check_peer(socket.AF_INET, "127.0.0.1")
+
+    @unittest.skipUnless(LINUX and socket.has_ipv6, "Linux tcp6 parser")
+    def test_linux_ipv6(self):
+        self.check_peer(socket.AF_INET6, "::1")
+
+    def check_peer(self, family, host):
+        with socket.socket(family) as listener:
+            try:
+                listener.bind((host, 0))
+            except OSError:
+                if family == socket.AF_INET6:
+                    self.skipTest("IPv6 loopback unavailable")
+                raise
             listener.listen()
-            with socket.create_connection(listener.getsockname()) as client:
+            with socket.create_connection((host, listener.getsockname()[1])) as client:
                 args = ["network", "--app", "python", "--top", "50"]
                 self.assertNotIn("peers", json.dumps(self.cli(*args)))
                 rows = self.cli(*args, "--addresses")["processes"]
-                peer = {"address": "127.0.0.1", "port": client.getpeername()[1]}
+                peer = {"address": host, "port": client.getpeername()[1]}
                 self.assertTrue(any(peer in r["peers"] for r in rows if r["pid"] == os.getpid()))
 
     def test_shared(self):

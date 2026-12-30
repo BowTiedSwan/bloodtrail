@@ -4,6 +4,6 @@ Package {
     entry: "bloodtrail.agent.main"
     ffi: Ffi {
         symbols: ["bt_*"]
-        macos: Link { c_sources: ["mac.m", "local.m"], c_flags: ["-fobjc-arc", "-O2", "-Wall", "-Wextra"], frameworks: ["AppKit", "CoreAudio"] }
+        macos: Link { c_sources: ["mac.m", "local.m", "unix.c"], c_flags: ["-fobjc-arc", "-O2", "-Wall", "-Wextra"], frameworks: ["AppKit", "CoreAudio"] }
     }
 }

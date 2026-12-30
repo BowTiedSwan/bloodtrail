@@ -4,12 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "$(uname)" in
   Darwin) os=macos; exe=bt-agent ;;
+  Linux) os=linux; exe=bt-agent ;;
   MINGW*|MSYS*|CYGWIN*) os=windows; exe=bt-agent.exe ;;
-  *) echo "Use macOS or Git Bash on Windows" >&2; exit 1 ;;
+  *) echo "Use Linux, macOS or Git Bash on Windows" >&2; exit 1 ;;
 esac
-src=out/agent/src
+src=out/agent/src-$os
 mkdir -p "$src"
-cp shared/{addr,model}.blood "$os"/{sys,rules}.blood agent/*.blood agent/"$os"/* "$src/"
+cp shared/{addr,process}.blood agent/*.blood agent/"$os"/* "$src/"
+if [[ $os != linux ]]; then cp shared/model.blood "$os"/{sys,rules}.blood "$src/"; fi
+if [[ $os != windows ]]; then cp agent/unix.c "$src/"; fi
 if [[ $os == macos ]]; then cp macos/mac.m "$src/"; fi
 (
   cd "$src"
