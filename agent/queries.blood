@@ -125,11 +125,13 @@ fn query(q: Query, c: Cache) -> str needs { Local, bloodtrail.sys.Sys, std.sys.C
             reply
         }
         "disk" => {
-            let s = measure(Counts {}, Counts {})
+            let s = Sample {}
+            read_disk(mut s)
             "{\"disk_free_bytes\":${std.json.encode(s.disk_free_bytes)},\"disk_total_bytes\":${std.json.encode(s.disk_total_bytes)}}"
         }
         "memory" => {
-            let s = measure(Counts {}, Counts {})
+            let s = Sample {}
+            read_memory(mut s)
             "{\"memory_total_bytes\":${std.json.encode(s.memory_total_bytes)},\"memory_used_bytes\":${std.json.encode(s.memory_used_bytes)},\"memory_pressure\":${std.json.encode(s.memory_pressure)},\"swap_used_bytes\":${std.json.encode(s.swap_used_bytes)}}"
         }
         "cpu" => {

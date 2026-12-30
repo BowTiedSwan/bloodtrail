@@ -57,6 +57,9 @@ class Agent(unittest.TestCase):
         self.assertGreater(self.cli("disk")["disk_free_bytes"], 0)
         self.assertIn("findings", self.cli("diagnose"))
         self.assertEqual(self.cli("history")["samples"], [])
+        self.assertEqual(set(self.cli("disk")), {"disk_total_bytes", "disk_free_bytes"})
+        self.assertEqual(set(self.cli("memory")), {"memory_total_bytes", "memory_used_bytes",
+                                                  "memory_pressure", "swap_used_bytes"})
 
     def test_processes(self):
         for key, field in (("cpu", "cpu_percent"), ("memory", "footprint_bytes")):
@@ -103,12 +106,21 @@ class Agent(unittest.TestCase):
         # A stale socket after an abrupt exit should not prevent restarting.
         self.assertEqual(self.child("serve").stdout.readline().strip(), "ready")
 
+    def test_external_collector(self):
+        server = self.child("serve")
+        self.assertEqual(server.stdout.readline().strip(), "ready")
+        self.check_stdio()
+        self.assertEqual(self.cli("status")["source"], "collector")
+
     @unittest.skipIf(WINDOWS, "Windows uses a local named pipe with a per-user ACL")
     def test_insecure_directory(self):
         os.chmod(self.env["BT_AGENT_DIR"], 0o755)
         self.cli("serve", error=True)
 
     def test_stdio(self):
+        self.check_stdio()
+
+    def check_stdio(self):
         p = self.child("mcp")
         def rpc(method, params=None, notify=False):
             msg = {"jsonrpc": "2.0", "method": method, "params": params or {}}
@@ -145,6 +157,13 @@ class Agent(unittest.TestCase):
                                     "arguments": {"app": "bt-agent", "include_addresses": True}})
         self.assertIn("error", denied)
         self.assertEqual(self.cli("status")["source"], "collector")
+        # A malformed UTF-8 frame and a valid request in one write.
+        bad = b'{"jsonrpc":"2.0","id":9,"method":"\xff"}\n'
+        ping = b'{"jsonrpc":"2.0","id":"after","method":"ping"}\n'
+        p.stdin.buffer.write(bad + ping)
+        p.stdin.buffer.flush()
+        self.assertEqual(json.loads(p.stdout.readline())["error"]["code"], -32700)
+        self.assertEqual(json.loads(p.stdout.readline())["id"], "after")
         p.stdin.close()
         self.assertEqual(p.wait(timeout=5), 0)
 

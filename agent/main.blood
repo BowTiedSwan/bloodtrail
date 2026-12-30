@@ -61,7 +61,7 @@ fn error(message: str) needs { std.sys.Stdio, std.sys.Process } {
 
 // One owner samples and handles local requests. Stdio clients can share it;
 // when the owner itself is an MCP server, its queries use its cache directly.
-fn serve(mcp: bool, addresses: bool) needs { Local, bloodtrail.sys.Sys, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+priv fn serve(mcp: bool, addresses: bool) needs { Local, bloodtrail.sys.Sys, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
     let c = Cache { owner: Local.listen() == 1 }
     if c.owner {
         c.prev = counters()
@@ -91,7 +91,11 @@ fn serve(mcp: bool, addresses: bool) needs { Local, bloodtrail.sys.Sys, std.sys.
                 line.push_byte(buf[i])
                 continue
             }
-            let text = line.to_str() catch { Malformed => "" }
+            let text = line.to_str() catch { Malformed => {
+                line.clear()
+                output(failure("null", -32700, "Invalid UTF-8"))?
+                continue
+            } }
             line.clear()
             let reply = rpc(text, mut phase, addresses, c) catch { std.json.Bad { .. } => failure("null", -32700, "Parse error") }
             if !reply.is_empty() { output(reply)? }

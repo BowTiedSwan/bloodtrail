@@ -46,13 +46,22 @@ fn measure(old: Counts, last: Counts) -> Sample needs { Local, bloodtrail.sys.Sy
             s.cpu_window_ms = .Some(last.time - old.time)
         }
     }
-    if bloodtrail.sys.memory_use() is .Some(m) {
-        s.memory_total_bytes = .Some(m.0)
-        s.memory_used_bytes = .Some(m.1)
-    }
+    read_memory(mut s)
+    read_disk(mut s)
+    s
+}
+
+fn read_disk(mut s: Sample) needs { bloodtrail.sys.Sys } {
     if bloodtrail.sys.system_disk() is .Some(d) {
         s.disk_free_bytes = .Some(d.0)
         s.disk_total_bytes = .Some(d.1)
+    }
+}
+
+fn read_memory(mut s: Sample) needs { Local, bloodtrail.sys.Sys } {
+    if bloodtrail.sys.memory_use() is .Some(m) {
+        s.memory_total_bytes = .Some(m.0)
+        s.memory_used_bytes = .Some(m.1)
     }
     s.memory_pressure = match Local.pressure() {
         1 => .Some("normal")
@@ -62,10 +71,9 @@ fn measure(old: Counts, last: Counts) -> Sample needs { Local, bloodtrail.sys.Sy
     }
     let swap = Local.swap()
     if swap >= 0 { s.swap_used_bytes = .Some(swap.to_u64()) }
-    s
 }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 struct Bucket {
     end_ms: u64 = 0
     count: u64 = 0
@@ -117,7 +125,7 @@ fn request(minutes: u64) -> str needs { Local } {
     let buf = Vec.filled<u8>(65536, 0)
     let n = Local.request(minutes.to_u8(), mut buf)
     if n <= 0 { return "" }
-    std.text.from_utf8_slice(buf.view_of()[0..n.to_u64()]) catch { Malformed => "" }
+    std.text.from_utf8_slice(buf.view_of()[0..n.to_u64()]) catch { Malformed => { return "" } }
 }
 
 fn status(c: Cache) -> Sample needs { Local, bloodtrail.sys.Sys, std.sys.Clock } {
