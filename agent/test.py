@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
-BT = Path(__file__).resolve().parents[2] / "out/agent/bt-agent"
+WINDOWS = os.name == "nt"
+BT = Path(__file__).resolve().parents[1] / "out/agent" / ("bt-agent.exe" if WINDOWS else "bt-agent")
 
 
 class Agent(unittest.TestCase):
@@ -43,8 +44,13 @@ class Agent(unittest.TestCase):
         status = self.cli("status", "--json")
         self.assertEqual(status["source"], "direct")
         self.assertTrue(0 <= status["cpu_percent"] <= 100)
-        total = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"]))
-        self.assertEqual(status["memory_total_bytes"], total)
+        self.assertEqual(status["platform"], "windows" if WINDOWS else "macos")
+        total = status["memory_total_bytes"]
+        if not WINDOWS:
+            self.assertEqual(total, int(subprocess.check_output(["sysctl", "-n", "hw.memsize"])))
+        else:
+            self.assertIsNone(status["memory_pressure"])
+            self.assertIsNone(status["swap_used_bytes"])
         self.assertTrue(0 < status["memory_used_bytes"] <= total)
         self.assertIn("swap_used_bytes", status)
         self.assertIn("memory_pressure", status)
@@ -60,7 +66,7 @@ class Agent(unittest.TestCase):
             if key == "cpu":
                 self.assertTrue(all(0 <= r[field] <= 100 for r in rows))
         rows = self.cli("app", "--app", "bt-agent")["processes"]
-        self.assertTrue(any(r["app"] == "bt-agent" for r in rows))
+        self.assertTrue(any(r["app"].lower() == "bt-agent" for r in rows))
         self.assertNotIn("address", json.dumps(self.cli("network", "--app", "python")))
         self.assertEqual(self.cli("app", "--app", "no-such-app-99z87")["processes"], [])
 
@@ -97,6 +103,7 @@ class Agent(unittest.TestCase):
         # A stale socket after an abrupt exit should not prevent restarting.
         self.assertEqual(self.child("serve").stdout.readline().strip(), "ready")
 
+    @unittest.skipIf(WINDOWS, "Windows uses a local named pipe with a per-user ACL")
     def test_insecure_directory(self):
         os.chmod(self.env["BT_AGENT_DIR"], 0o755)
         self.cli("serve", error=True)

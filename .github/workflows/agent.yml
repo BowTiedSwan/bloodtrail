@@ -1,0 +1,58 @@
+name: Agent CLI and MCP
+on:
+  push:
+    branches: [main, feature/macos-agent-tools]
+    paths: [agent/**, shared/**, windows/**, macos/**, .github/workflows/agent.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            archive: blood-0.0.25-windows-x86_64.zip
+            sha: 5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914
+          - os: macos-15
+            archive: blood-0.0.25-macos-arm64.tar.gz
+            sha: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify Blood 0.0.25
+        run: |
+          mkdir -p out/compiler
+          cd out/compiler
+          f='${{ matrix.archive }}'
+          curl -fsSLo "$f" "https://github.com/anomalyco/blood/releases/download/v0.0.25/$f"
+          python -c "import hashlib; assert hashlib.sha256(open('$f','rb').read()).hexdigest() == '${{ matrix.sha }}'"
+          if [[ $f == *.zip ]]; then
+            unzip -q "$f"
+            cygpath -aw "$(dirname "$(find . -iname blood.exe -print -quit)")" >> "$GITHUB_PATH"
+          else
+            tar xzf "$f"
+            dirname "$(find "$PWD" -name blood -type f -print -quit)" >> "$GITHUB_PATH"
+          fi
+      - name: Build and check native agent
+        run: bash agent/build.sh test
+      - name: MCP SDK interoperability
+        run: |
+          python -m pip install -q mcp==1.30.0
+          python agent/benchmark.py
+      - name: Existing app tests
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            (cd windows && blood pkg fetch)
+            bash windows/build.sh test
+          else
+            bash macos/build.sh test
+          fi

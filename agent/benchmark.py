@@ -1,4 +1,4 @@
-"""Optional interoperability and timing check: uv run --with 'mcp==1.30.0' macos/agent/benchmark.py"""
+"""Optional interoperability and timing check: uv run --with 'mcp==1.30.0' agent/benchmark.py"""
 import asyncio
 import json
 import os
@@ -11,7 +11,7 @@ import time
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-BT = str(Path(__file__).resolve().parents[2] / "out/agent/bt-agent")
+BT = str(Path(__file__).resolve().parents[1] / "out/agent" / ("bt-agent.exe" if os.name == "nt" else "bt-agent"))
 
 
 async def measure(title, repeats, fn):
@@ -31,10 +31,11 @@ async def run(directory):
     async def command(*args):
         return await asyncio.to_thread(subprocess.check_output, args, env=env, timeout=15)
 
-    await measure("vm_stat", 10, lambda: command("vm_stat"))
-    await measure("df -k /", 10, lambda: command("df", "-k", "/"))
-    await measure("ps (all processes)", 10, lambda: command("ps", "-axo", "pid,pcpu,rss,comm"))
-    await measure("top -l 2 -n 0", 3, lambda: command("top", "-l", "2", "-n", "0"))
+    if os.name != "nt":
+        await measure("vm_stat", 10, lambda: command("vm_stat"))
+        await measure("df -k /", 10, lambda: command("df", "-k", "/"))
+        await measure("ps (all processes)", 10, lambda: command("ps", "-axo", "pid,pcpu,rss,comm"))
+        await measure("top -l 2 -n 0", 3, lambda: command("top", "-l", "2", "-n", "0"))
     await measure("direct status", 5, lambda: command(BT, "status"))
     await measure("memory --top 5", 10, lambda: command(BT, "memory", "--top", "5"))
     params = StdioServerParameters(command=BT, args=["mcp"], env={"BT_AGENT_DIR": directory})
